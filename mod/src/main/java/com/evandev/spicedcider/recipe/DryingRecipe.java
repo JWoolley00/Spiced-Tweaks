@@ -19,13 +19,14 @@ import net.minecraft.world.level.Level;
 
 import java.util.Optional;
 
-public record DryingRecipe(Ingredient ingredient, int count, Optional<Ingredient> agent, ItemStack result, int time,
-                           Optional<Rack> rack) implements Recipe<SingleRecipeInput> {
+public record DryingRecipe(Ingredient ingredient, int count, Optional<Ingredient> agent, boolean consume, int damage, ItemStack result, int time, Optional<Rack> rack) implements Recipe<SingleRecipeInput> {
 
     public static final MapCodec<DryingRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             Ingredient.CODEC_NONEMPTY.fieldOf("ingredient").forGetter(DryingRecipe::ingredient),
             Codec.intRange(1, 64).optionalFieldOf("count", 1).forGetter(DryingRecipe::count),
             Ingredient.CODEC_NONEMPTY.optionalFieldOf("agent").forGetter(DryingRecipe::agent),
+            Codec.BOOL.optionalFieldOf("consume", true).forGetter(DryingRecipe::consume),
+            Codec.intRange(1,1000).optionalFieldOf("damage",1).forGetter(DryingRecipe::damage),
             ItemStack.STRICT_CODEC.fieldOf("result").forGetter(DryingRecipe::result),
             Codec.intRange(1, 72000).optionalFieldOf("time", 1200).forGetter(DryingRecipe::time),
             Rack.CODEC.optionalFieldOf("rack").forGetter(DryingRecipe::rack)

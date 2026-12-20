@@ -62,6 +62,13 @@ public class TanningRackBlockEntity extends BlockEntity {
         changed();
     }
 
+    public void selectRecipe(RecipeHolder<DryingRecipe> holder) {
+        if(!holder.id().equals(recipeId)) {
+            recipeId = holder.id();
+            changed();
+        }
+    }
+
     public void addOne() {
         hung.grow(1);
         changed();

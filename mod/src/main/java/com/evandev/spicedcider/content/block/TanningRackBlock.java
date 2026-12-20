@@ -20,6 +20,7 @@ import net.minecraft.world.Containers;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -49,6 +50,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Optional;
 
 public class TanningRackBlock extends HorizontalDirectionalBlock implements EntityBlock {
@@ -154,33 +156,64 @@ public class TanningRackBlock extends HorizontalDirectionalBlock implements Enti
             }
             return ItemInteractionResult.sidedSuccess(level.isClientSide());
         }
-        DryingRecipe recipe = rack.recipe();
-        if (recipe == null || rack.stage() != TanningRackBlockEntity.Stage.HUNG) return keepContents(rack, stack);
-        if (!rack.isFull()) {
-            if (!stack.is(rack.hung().getItem()) || !recipe.ingredient().test(stack)) return keepContents(rack, stack);
-            if (!level.isClientSide()) {
-                rack.addOne();
-                hangEffects(level, pos, player);
-                stack.consume(1, player);
-                dryIfReady(level, rack);
+        if (rack.stage() != TanningRackBlockEntity.Stage.HUNG) return keepContents(rack, stack);
+        List<RecipeHolder<DryingRecipe>> candidates = getMatchingRecipes(level,rack.hung());
+        if(candidates.isEmpty()) return keepContents(rack,stack);
+        Optional<RecipeHolder<DryingRecipe>> agentMatch = candidates.stream()
+                .filter(holder -> rack.hung().getCount() >= holder.value().count())
+                .filter(holder -> holder.value().agent().filter(agent -> agent.test(stack)).isPresent()).findFirst();
+        if (agentMatch.isPresent()) {
+            DryingRecipe recipe = agentMatch.get().value();
+            if (level instanceof ServerLevel serverLevel) {
+                rack.selectRecipe(agentMatch.get());
+                startDrying(level, rack, recipe);
+                level.playSound(null, pos, SoundEvents.BRUSH_GENERIC, SoundSource.BLOCKS, 1.0F, 0.9F);
+                serverLevel.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, stack.copyWithCount(1)),
+                        hit.getLocation().x, hit.getLocation().y, hit.getLocation().z, 8, 0.15, 0.15, 0.15, 0.05);
+                level.gameEvent(player, GameEvent.BLOCK_CHANGE, pos);
+                applyAgentCost(stack,player,hand,recipe);
             }
             return ItemInteractionResult.sidedSuccess(level.isClientSide());
         }
-        if (recipe.agent().isEmpty() || !recipe.agent().get().test(stack)) return keepContents(rack, stack);
-        if (level instanceof ServerLevel serverLevel) {
-            startDrying(level, rack, recipe);
-            level.playSound(null, pos, SoundEvents.BRUSH_GENERIC, SoundSource.BLOCKS, 1.0F, 0.9F);
-            serverLevel.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, stack.copyWithCount(1)),
-                    hit.getLocation().x, hit.getLocation().y, hit.getLocation().z, 8, 0.15, 0.15, 0.15, 0.05);
-            level.gameEvent(player, GameEvent.BLOCK_CHANGE, pos);
-            stack.consume(1, player);
+        boolean canAddInput = candidates.stream().anyMatch(holder -> {DryingRecipe recipe = holder.value();
+            return rack.hung().getCount() < recipe.count() && recipe.ingredient().test(stack);
+        });
+        if(canAddInput){
+            if(!level.isClientSide()) {
+                rack.addOne();
+                hangEffects(level, pos, player);
+                stack.consume(1,player);
+                dryIfReady(level,rack);
+            }
+            return ItemInteractionResult.sidedSuccess(level.isClientSide());
         }
-        return ItemInteractionResult.sidedSuccess(level.isClientSide());
+        return keepContents(rack,stack);
     }
 
     private void dryIfReady(Level level, TanningRackBlockEntity rack) {
-        DryingRecipe recipe = rack.recipe();
-        if (recipe != null && recipe.agent().isEmpty() && rack.isFull()) startDrying(level, rack, recipe);
+        if(level.isClientSide()) return;
+        List<RecipeHolder<DryingRecipe>> candidates = getMatchingRecipes(level,rack.hung());
+        if(candidates.stream().anyMatch(holder -> holder.value().agent().isPresent())) return;
+        candidates.stream().filter(holder -> rack.hung().getCount() >= holder.value().count()).filter(holder -> holder.value().agent().isEmpty())
+                .findFirst()
+                .ifPresent(holder -> {
+                    rack.selectRecipe(holder); startDrying(level,rack,holder.value());
+                });
+    }
+
+    private static List<RecipeHolder<DryingRecipe>> getMatchingRecipes(Level level, ItemStack stack) {
+        return level.getRecipeManager().getRecipesFor(ModRecipeSerializers.DRYING_TYPE.get(), new SingleRecipeInput(stack),level);
+    }
+
+    private static void applyAgentCost(ItemStack stack, Player player, InteractionHand hand, DryingRecipe recipe) {
+        if(recipe.consume()) {
+            stack.consume(1,player);
+            return;
+        }
+        if(stack.isDamageableItem()) {
+            EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+            stack.hurtAndBreak(recipe.damage(),player,slot);
+        }
     }
 
     private void startDrying(Level level, TanningRackBlockEntity rack, DryingRecipe recipe) {
