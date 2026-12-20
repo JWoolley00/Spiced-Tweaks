@@ -228,6 +228,11 @@ repositories {
         url = "https://maven.sinytra.org/"
     }
 
+    // JEI
+    maven {
+        url = "https://maven.blamejared.com/"
+    }
+
     mavenCentral()
 }
 
@@ -520,6 +525,9 @@ dependencies {
     compileOnly("net.createmod.ponder:ponder-neoforge:1.0.82+mc1.21.1") {
         transitive = false
     }
+
+    // JEI
+    compileOnly("mezz.jei:jei-1.21.1-neoforge-api:19.76.1.484")
 
     compileOnly "com.moulberry:mixinconstraints:1.1.0"
     jarJar(implementation("com.moulberry:mixinconstraints")) {
